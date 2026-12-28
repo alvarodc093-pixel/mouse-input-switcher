@@ -176,12 +176,22 @@ class App:
         from pynput import keyboard
 
         try:
-            self.hotkeys = keyboard.GlobalHotKeys(
-                {self.config.hotkey: lambda: self.tasks.put(("toggle",))}
-            )
+            keys = keyboard.HotKey.parse(self.config.hotkey)
         except ValueError:
             self.notify(f"El atajo «{self.config.hotkey}» no es válido.")
             return
+        hotkey = keyboard.HotKey(keys, lambda: self.tasks.put(("toggle",)))
+
+        # No se usa keyboard.GlobalHotKeys porque descarta las teclas inyectadas, y así
+        # llegan las que manda el software del ratón (Razer Synapse, Logitech G Hub…)
+        # cuando se le asigna el atajo a un botón.
+        def on_press(key):
+            hotkey.press(self.hotkeys.canonical(key))
+
+        def on_release(key):
+            hotkey.release(self.hotkeys.canonical(key))
+
+        self.hotkeys = keyboard.Listener(on_press=on_press, on_release=on_release)
         self.hotkeys.start()
 
     def _do_bind(self, button: str) -> None:
