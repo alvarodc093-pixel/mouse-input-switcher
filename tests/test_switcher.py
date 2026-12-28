@@ -69,14 +69,32 @@ def test_si_no_se_puede_leer_usa_la_ultima_entrada():
     assert switcher.toggle() == DP
 
 
-def test_respeta_un_cambio_hecho_desde_el_monitor():
+def test_vuelve_al_pc_aunque_el_monitor_conteste_mal():
+    # El PG27AQDM, mostrando la consola, puede decir que sigue en DisplayPort.
+    clock = Clock()
+    monitor = FakeMonitor()
+    switcher = make(monitor, clock)
+    assert switcher.toggle() == HDMI1
+    monitor.current = DP
+    clock.now += 5
+    assert switcher.toggle() == DP
+
+
+def test_cambio_hecho_desde_el_monitor():
     clock = Clock()
     monitor = FakeMonitor()
     switcher = make(monitor, clock)
     switcher.toggle()
     monitor.current = DP  # alguien vuelve al PC con el botón del monitor
     clock.now += 5
+    assert switcher.toggle() == DP  # no cambia nada
+    clock.now += 5
     assert switcher.toggle() == HDMI1
+
+
+def test_consola_puesta_desde_el_monitor():
+    monitor = FakeMonitor(current=HDMI1)
+    assert make(monitor).toggle() == DP
 
 
 def test_error_si_el_monitor_rechaza_la_orden():

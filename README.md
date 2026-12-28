@@ -33,8 +33,9 @@ botón del ratón ──► gancho del ratón (WH_MOUSE_LL) ──► cola ─�
 - El programa vive en la **bandeja del sistema**, junto al reloj, y no tiene ventana.
 - Un **gancho de bajo nivel** de Windows ve el botón antes que las aplicaciones y puede
   bloquearlo, para que el botón «atrás» no haga también retroceder el navegador.
-- Cada pulsación **lee la entrada activa** antes de decidir a dónde ir. Si alguien cambia
-  la entrada desde el propio monitor, la siguiente pulsación sigue acertando.
+- Si el monitor dice estar en la consola **o la última orden fue ir a la consola**, la
+  pulsación vuelve al PC; si no, va a la consola. No basta con preguntar al monitor:
+  el PG27AQDM, mientras muestra la imagen de la Switch, contesta mal a esa lectura.
 - La orden DDC/CI va en un **hilo aparte**: tarda decenas de milisegundos y el gancho del
   ratón tiene que contestar al instante o Windows lo desactiva.
 - Una segunda pulsación en menos de 1,5 s se ignora, porque el monitor tarda en cambiar

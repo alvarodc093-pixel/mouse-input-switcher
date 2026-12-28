@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from collections.abc import Callable
 from typing import Protocol
+
+log = logging.getLogger(__name__)
 
 
 class SwitchError(RuntimeError):
@@ -21,10 +24,13 @@ class InputDevice(Protocol):
 class InputSwitcher:
     """Decide a qué entrada ir con cada pulsación y evita las dobles pulsaciones.
 
-    Con cada pulsación se lee la entrada activa del monitor: si está en la consola se
-    vuelve al PC y, si está en cualquier otra, se va a la consola. Leerla en vez de
-    recordar la última hace que funcione aunque alguien cambie la entrada desde el propio
-    monitor. Si el monitor no contesta a la lectura, se usa la última entrada conocida.
+    Se vuelve al PC si el monitor dice estar en la consola o si la última orden fue ir a
+    la consola; en cualquier otro caso se va a la consola.
+
+    No basta con preguntar al monitor: algunos (como el ASUS PG27AQDM) contestan mal a la
+    lectura de la entrada mientras muestran la señal de otra fuente, y la pulsación de
+    vuelta repetiría la consola. Si alguien vuelve al PC con el botón del monitor, la
+    siguiente pulsación manda el PC otra vez (no cambia nada) y la de después, la consola.
     """
 
     def __init__(
@@ -48,9 +54,10 @@ class InputSwitcher:
 
     def next_input(self) -> int:
         current = self.device.get_input()
-        if current is None:
-            current = self._last_known
-        return self.pc_input if current == self.console_input else self.console_input
+        log.info("El monitor dice estar en %s", "?" if current is None else hex(current))
+        if self.console_input in (current, self._last_known):
+            return self.pc_input
+        return self.console_input
 
     def toggle(self) -> int | None:
         """Cambia a la otra entrada. Devuelve None si la pulsación llega demasiado pronto.
