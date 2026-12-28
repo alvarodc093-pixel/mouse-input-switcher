@@ -30,6 +30,9 @@ from .switcher import InputSwitcher, SwitchError
 log = logging.getLogger(__name__)
 
 CAPTURE_SECONDS = 15
+# Al iniciar sesión, el monitor puede tardar en contestar: 24 intentos cada 5 s (2 min).
+CONNECT_ATTEMPTS = 24
+CONNECT_RETRY_SECONDS = 5
 
 
 class App:
@@ -71,12 +74,28 @@ class App:
                 self.notify("Algo ha fallado. Los detalles están en app.log.")
 
     def _do_start(self) -> None:
-        connected = self.connect()
+        # Primero el ratón y el atajo: buscar el monitor tarda unos segundos (hay que leer
+        # la cadena de capacidades de cada pantalla) y una pulsación en ese rato se queda en
+        # la cola hasta que esté listo, en vez de perderse.
         self._apply_mouse_settings()
         self.mouse.start()
         self._start_hotkey()
+        log.info("Arrancado (versión %s): escuchando el ratón y el atajo", __version__)
+        self._do_connect(1)
+
+    def _do_connect(self, attempt: int) -> None:
+        """Busca el monitor. Al iniciar sesión puede no contestar aún: se reintenta."""
+        connected = self.connect()
         self._refresh()
         if not connected:
+            if attempt < CONNECT_ATTEMPTS:
+                log.info("Monitor no disponible (intento %d); reintento", attempt)
+                timer = threading.Timer(
+                    CONNECT_RETRY_SECONDS, lambda: self.tasks.put(("connect", attempt + 1))
+                )
+                timer.daemon = True
+                timer.start()
+                return
             self.notify(
                 "No encuentro un monitor que cambie de entrada por DDC/CI. "
                 "Comprueba que DDC/CI está activado en el menú del monitor."
@@ -88,7 +107,7 @@ class App:
                 f"{input_name(self.switcher.console_input)} (consola). "
                 "Se cambia desde el icono de la bandeja."
             )
-        log.info("Arrancado (versión %s)", __version__)
+            self.first_run = False
 
     def quit(self) -> None:
         self.mouse.stop()
@@ -102,9 +121,12 @@ class App:
 
     def connect(self) -> bool:
         """Busca el monitor y prepara el conmutador. Vale también para reconectar."""
+        cache = cfg.config_dir() / "capabilities.json"
+        ddc.load_capabilities_cache(cache)
         ddc.close_all(self.monitors)
         self.monitors = ddc.list_monitors()
         self.monitor = ddc.pick_monitor(self.monitors, self.config.monitor)
+        ddc.save_capabilities_cache(cache)
         self.switcher = None
         if self.monitor is None:
             log.warning("Ningún monitor admite el cambio de entrada por DDC/CI")
