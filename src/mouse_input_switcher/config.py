@@ -39,6 +39,11 @@ class Config:
     hotkey: str | None = None
     # Aviso de Windows en cada cambio (los errores se avisan siempre).
     notify_on_switch: bool = False
+    # Cambiar solo a la consola cuando se enciende, detectándola por la red con su MAC.
+    auto_switch: bool = False
+    console_mac: str | None = None
+    # Última IP en la que se vio la consola (se actualiza sola).
+    console_ip: str | None = None
 
     def to_json(self) -> dict:
         data = asdict(self)
