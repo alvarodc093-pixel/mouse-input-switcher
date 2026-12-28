@@ -46,8 +46,9 @@ def test_del_pc_a_la_consola_y_vuelta():
     assert monitor.writes == [HDMI1, DP]
 
 
-def test_desde_otra_entrada_va_a_la_consola():
-    assert make(FakeMonitor(current=HDMI2)).toggle() == HDMI1
+def test_desde_otra_entrada_vuelve_al_pc():
+    # Cualquier entrada que no sea la del PC cuenta como consola (ver el PG27AQDM).
+    assert make(FakeMonitor(current=HDMI2)).toggle() == DP
 
 
 def test_ignora_la_doble_pulsacion():
@@ -69,29 +70,6 @@ def test_si_no_se_puede_leer_usa_la_ultima_entrada():
     assert switcher.toggle() == HDMI1
     clock.now += 5
     assert switcher.toggle() == DP
-
-
-def test_vuelve_al_pc_aunque_el_monitor_conteste_mal():
-    # El PG27AQDM, mostrando la consola, puede decir que sigue en DisplayPort.
-    clock = Clock()
-    monitor = FakeMonitor()
-    switcher = make(monitor, clock)
-    assert switcher.toggle() == HDMI1
-    monitor.current = DP
-    clock.now += 5
-    assert switcher.toggle() == DP
-
-
-def test_cambio_hecho_desde_el_monitor():
-    clock = Clock()
-    monitor = FakeMonitor()
-    switcher = make(monitor, clock)
-    switcher.toggle()
-    monitor.current = DP  # alguien vuelve al PC con el botón del monitor
-    clock.now += 5
-    assert switcher.toggle() == DP  # no cambia nada
-    clock.now += 5
-    assert switcher.toggle() == HDMI1
 
 
 def test_consola_puesta_desde_el_monitor():
@@ -121,25 +99,6 @@ def test_entradas_iguales():
         InputSwitcher(FakeMonitor(), pc_input=DP, console_input=DP)
 
 
-def test_una_sola_orden_por_pulsacion():
-    clock = Clock()
-    monitor = FakeMonitor()
-    switcher = make(monitor, clock)
-    switcher.sync()
-    for _ in range(4):
-        clock.now += 5
-        switcher.toggle()
-    assert monitor.reads == 1
-    assert monitor.writes == [HDMI1, DP, HDMI1, DP]
-
-
-def test_sync_parte_de_la_entrada_real():
-    monitor = FakeMonitor(current=HDMI1)
-    switcher = make(monitor)
-    switcher.sync()
-    assert switcher.toggle() == DP
-
-
 def test_sync_sin_respuesta_no_borra_lo_sabido():
     clock = Clock()
     monitor = FakeMonitor()
@@ -149,3 +108,34 @@ def test_sync_sin_respuesta_no_borra_lo_sabido():
     switcher.sync()
     clock.now += 5
     assert switcher.toggle() == DP
+
+
+def test_vuelve_al_pc_aunque_el_monitor_conteste_mal():
+    # El PG27AQDM, mostrando la consola por HDMI-1, dice estar en HDMI-2.
+    clock = Clock()
+    monitor = FakeMonitor()
+    switcher = make(monitor, clock)
+    assert switcher.toggle() == HDMI1
+    monitor.current = HDMI2
+    clock.now += 5
+    assert switcher.toggle() == DP
+
+
+def test_monitor_que_vuelve_solo_al_pc():
+    # La consola se duerme y el monitor, sin señal, vuelve solo a DisplayPort.
+    clock = Clock()
+    monitor = FakeMonitor()
+    switcher = make(monitor, clock)
+    switcher.toggle()
+    monitor.current = DP
+    assert switcher.on_pc()
+    clock.now += 5
+    assert switcher.toggle() == HDMI1
+
+
+def test_on_pc_sin_respuesta_usa_lo_ultimo():
+    monitor = FakeMonitor()
+    switcher = make(monitor)
+    switcher.toggle()
+    monitor.readable = False
+    assert not switcher.on_pc()
