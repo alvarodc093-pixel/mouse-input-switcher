@@ -22,8 +22,8 @@ dev = [
     "pyinstaller>=6",
 ]
 
-[project.gui-scripts]
-mouse-input-switcher = "mouse_input_switcher.app:main"
+[project.scripts]
+mouse-input-switcher = "mouse_input_switcher.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
