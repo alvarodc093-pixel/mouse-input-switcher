@@ -32,10 +32,11 @@ botón del ratón ──► gancho del ratón (WH_MOUSE_LL) ──► cola ─�
 - El programa vive en la **bandeja del sistema**, junto al reloj, y no tiene ventana.
 - Un **gancho de bajo nivel** de Windows ve el botón antes que las aplicaciones y puede
   bloquearlo, para que el botón «atrás» no haga también retroceder el navegador.
-- El programa **recuerda en qué entrada dejó el monitor** y cada pulsación es una sola
-  orden DDC/CI (~60 ms). Solo lee la entrada activa al arrancar: la lectura cuesta otros
-  60 ms y el PG27AQDM la contesta mal mientras muestra la Switch (dice HDMI-2 estando en
-  HDMI-1).
+- Antes de cada cambio **pregunta al monitor** (~60 ms): si dice estar en la entrada del
+  PC, va a la consola; si dice cualquier otra cosa, vuelve al PC. No se compara con la
+  entrada de la consola porque el PG27AQDM, mostrando la Switch por HDMI-1, contesta
+  HDMI-2. Tampoco basta con recordar dónde se dejó: el monitor vuelve solo al PC cuando la
+  Switch se duerme y se queda sin señal.
 - **Arranca en menos de medio segundo.** Escucha el ratón antes de buscar el monitor y
   guarda la cadena de capacidades de cada monitor (que el PG27AQDM tarda 2,7 s en mandar)
   por su identificador de hardware. Si al iniciar sesión el monitor aún no contesta, lo
@@ -96,6 +97,39 @@ configuradas en su software. Para usar uno de esos botones:
 1. Pon un atajo en la configuración, por ejemplo `"hotkey": "<ctrl>+<alt>+<f12>"`.
 2. En Razer Synapse o Logitech G Hub, asigna ese atajo al botón que quieras.
 
+## Cambio automático al encender la consola
+
+Opcionalmente, el monitor cambia solo a la Switch cuando la enciendes con el mando, sin
+tocar el ratón. El sonido de encendido sale por el monitor, así que el PC no lo oye; lo que
+sí ve es la red:
+
+- **En reposo** la Switch deja de contestar a los ping. **Encendida** contesta sin parar,
+  y empieza unos 2 s después de pulsar el botón del mando.
+- En reposo hace **visitas cortas a la red** (3-6 s contestando) para mirar
+  notificaciones, sobre todo en los primeros minutos después de dormirla.
+
+Medido con un registro de ping cada 0,25 s mientras se encendía y dormía la consola:
+
+| | Visita corta en reposo | Encendido |
+|---|---|---|
+| Contesta | ~3 s y se calla | sin parar hasta dormirla |
+| Primera respuesta | — | ~2 s después de pulsar el botón |
+
+Con eso, el programa (`presence.py`) hace ping a la consola unas 3 veces por segundo con
+la API de Windows (`IcmpSendEcho`, sin lanzar procesos):
+
+- **Si lleva más de 3 minutos dormida** (lo normal), cambia en cuanto contesta: unos 2-3 s
+  después de pulsar el botón. Si era una visita corta y se vuelve a callar antes de 6 s,
+  devuelve el monitor al PC.
+- **Si se acaba de dormir**, cuando las visitas cortas son frecuentes, espera a que conteste
+  6 s seguidos antes de cambiar, para no hacer saltar la pantalla.
+- Solo cambia si el monitor está en el PC, y antes comprueba con `SendARP` que la IP
+  sigue siendo de la consola (por su MAC), por si el router se la ha dado a otro aparato.
+
+Para activarlo, pon la MAC de la consola en la configuración (en la Switch:
+Configuración de la consola → Internet → «Dirección MAC») y marca «Cambiar solo al
+encender la consola» en el menú. La IP la busca y la guarda el programa.
+
 ## Configuración
 
 Se guarda en `%APPDATA%\MouseInputSwitcher\config.json` («Abrir la configuración» en el
@@ -109,7 +143,10 @@ menú) y se puede editar a mano:
   "mouse_button": "x1",
   "suppress_button": true,
   "hotkey": null,
-  "notify_on_switch": false
+  "notify_on_switch": false,
+  "auto_switch": true,
+  "console_mac": "aa-bb-cc-dd-ee-ff",
+  "console_ip": "192.168.1.50"
 }
 ```
 
@@ -146,6 +183,7 @@ src/mouse_input_switcher/
 ├── switcher.py   a qué entrada ir y control de dobles pulsaciones
 ├── mouse.py      gancho del ratón, botón elegido y bloqueo de su acción
 ├── config.py     configuración en JSON
+├── presence.py   detección por la red del encendido de la consola
 ├── autostart.py  arranque con Windows (clave Run del usuario)
 ├── app.py        bandeja del sistema, menú e hilos
 ├── icon.py       icono dibujado con Pillow
