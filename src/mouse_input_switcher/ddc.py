@@ -8,10 +8,12 @@ botones del monitor.
 from __future__ import annotations
 
 import ctypes
+import json
 import logging
 import time
 from ctypes import wintypes
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from .inputs import VCP_INPUT_SOURCE, Capabilities, normalize_code, parse_capabilities
 
@@ -38,6 +40,17 @@ class _MonitorInfoEx(ctypes.Structure):
     ]
 
 
+class _DisplayDevice(ctypes.Structure):
+    _fields_ = [
+        ("cb", wintypes.DWORD),
+        ("DeviceName", wintypes.WCHAR * 32),
+        ("DeviceString", wintypes.WCHAR * 128),
+        ("StateFlags", wintypes.DWORD),
+        ("DeviceID", wintypes.WCHAR * 128),
+        ("DeviceKey", wintypes.WCHAR * 128),
+    ]
+
+
 _MonitorEnumProc = ctypes.WINFUNCTYPE(
     wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM
 )
@@ -47,6 +60,12 @@ _user32.EnumDisplayMonitors.argtypes = [
     ctypes.POINTER(wintypes.RECT),
     _MonitorEnumProc,
     wintypes.LPARAM,
+]
+_user32.EnumDisplayDevicesW.argtypes = [
+    wintypes.LPCWSTR,
+    wintypes.DWORD,
+    ctypes.POINTER(_DisplayDevice),
+    wintypes.DWORD,
 ]
 _user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(_MonitorInfoEx)]
 _dxva2.GetNumberOfPhysicalMonitorsFromHMONITOR.argtypes = [
@@ -79,6 +98,43 @@ _ATTEMPTS = 3
 _RETRY_DELAY = 0.1
 
 
+# Cadenas de capacidades ya leídas, por identificador de hardware del monitor (el código
+# de fabricante y modelo de su EDID, como AUS27FD). Leerla por DDC/CI cuesta hasta 3 s en
+# algunos monitores y no cambia, así que se guarda entre arranques.
+_capabilities_cache: dict[str, str] = {}
+_cache_changed = False
+
+
+def load_capabilities_cache(path: Path) -> None:
+    global _cache_changed
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if isinstance(data, dict):
+        _capabilities_cache.update({str(k): str(v) for k, v in data.items()})
+    _cache_changed = False
+
+
+def save_capabilities_cache(path: Path) -> None:
+    global _cache_changed
+    if not _cache_changed:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(_capabilities_cache, indent=2) + "\n", encoding="utf-8")
+    _cache_changed = False
+
+
+def _hardware_id(device: str, index: int) -> str:
+    """``MONITOR\\AUS27FD\\{...}\\0003`` -> ``AUS27FD``. Es instantáneo: lo da Windows."""
+    info = _DisplayDevice()
+    info.cb = ctypes.sizeof(_DisplayDevice)
+    if not _user32.EnumDisplayDevicesW(device, index, ctypes.byref(info), 0):
+        return ""
+    parts = info.DeviceID.split("\\")
+    return parts[1] if len(parts) > 1 else ""
+
+
 def _retry(call) -> bool:
     for attempt in range(_ATTEMPTS):
         if call():
@@ -95,6 +151,7 @@ class Monitor:
     handle: int
     description: str
     device: str
+    hardware_id: str = ""
     _caps: Capabilities | None = field(default=None, repr=False)
 
     @property
@@ -115,17 +172,28 @@ class Monitor:
         return f"{model} ({self.device})" if model else f"{self.description} ({self.device})"
 
     def _read_capabilities(self) -> Capabilities:
+        global _cache_changed
+        cached = _capabilities_cache.get(self.hardware_id) if self.hardware_id else None
+        if cached:
+            return parse_capabilities(cached)
+        raw = self._request_capabilities()
+        if raw and self.hardware_id:
+            _capabilities_cache[self.hardware_id] = raw
+            _cache_changed = True
+        return parse_capabilities(raw)
+
+    def _request_capabilities(self) -> str:
         length = wintypes.DWORD()
         handle = self.handle
         if not _retry(lambda: _dxva2.GetCapabilitiesStringLength(handle, ctypes.byref(length))):
             log.info("%s no devuelve su cadena de capacidades", self.device)
-            return Capabilities()
+            return ""
         buffer = ctypes.create_string_buffer(length.value)
         if not _retry(
             lambda: _dxva2.CapabilitiesRequestAndCapabilitiesReply(self.handle, buffer, length)
         ):
-            return Capabilities()
-        return parse_capabilities(buffer.value.decode("ascii", errors="replace"))
+            return ""
+        return buffer.value.decode("ascii", errors="replace")
 
     def get_input(self) -> int | None:
         """Entrada activa, o None si el monitor no contesta."""
@@ -161,12 +229,13 @@ def list_monitors() -> list[Monitor]:
         physical = (_PhysicalMonitor * count.value)()
         if not _dxva2.GetPhysicalMonitorsFromHMONITOR(hmonitor, count.value, physical):
             return True
-        for item in physical:
+        for index, item in enumerate(physical):
             monitors.append(
                 Monitor(
                     handle=item.hPhysicalMonitor,
                     description=item.szPhysicalMonitorDescription,
                     device=device.replace("\\\\.\\", ""),
+                    hardware_id=_hardware_id(device, index),
                 )
             )
         return True

@@ -36,6 +36,10 @@ botón del ratón ──► gancho del ratón (WH_MOUSE_LL) ──► cola ─�
   orden DDC/CI (~60 ms). Solo lee la entrada activa al arrancar: la lectura cuesta otros
   60 ms y el PG27AQDM la contesta mal mientras muestra la Switch (dice HDMI-2 estando en
   HDMI-1).
+- **Arranca en menos de medio segundo.** Escucha el ratón antes de buscar el monitor y
+  guarda la cadena de capacidades de cada monitor (que el PG27AQDM tarda 2,7 s en mandar)
+  por su identificador de hardware. Si al iniciar sesión el monitor aún no contesta, lo
+  reintenta durante dos minutos.
 - La orden DDC/CI va en un **hilo aparte**: tarda decenas de milisegundos y el gancho del
   ratón tiene que contestar al instante o Windows lo desactiva.
 - Una segunda pulsación en menos de 1,5 s se ignora, porque el monitor tarda en cambiar
