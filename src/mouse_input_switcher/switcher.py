@@ -24,13 +24,14 @@ class InputDevice(Protocol):
 class InputSwitcher:
     """Decide a qué entrada ir con cada pulsación y evita las dobles pulsaciones.
 
-    Se vuelve al PC si el monitor dice estar en la consola o si la última orden fue ir a
-    la consola; en cualquier otro caso se va a la consola.
+    El conmutador recuerda en qué entrada dejó el monitor: si fue en la consola, la
+    pulsación vuelve al PC; si no, va a la consola. Solo pregunta al monitor cuando aún no
+    lo sabe (al arrancar, con :meth:`sync`).
 
-    No basta con preguntar al monitor: algunos (como el ASUS PG27AQDM) contestan mal a la
-    lectura de la entrada mientras muestran la señal de otra fuente, y la pulsación de
-    vuelta repetiría la consola. Si alguien vuelve al PC con el botón del monitor, la
-    siguiente pulsación manda el PC otra vez (no cambia nada) y la de después, la consola.
+    Así cada pulsación es una sola orden DDC/CI (~60 ms) en vez de dos, y no depende de la
+    lectura, que algunos monitores contestan mal: el ASUS PG27AQDM, mientras muestra la
+    consola por HDMI-1, dice estar en HDMI-2. Si alguien cambia la entrada con el botón
+    del monitor, como mucho hace falta una pulsación de más.
     """
 
     def __init__(
@@ -52,12 +53,18 @@ class InputSwitcher:
         self._last_known: int | None = None
         self._lock = threading.Lock()
 
-    def next_input(self) -> int:
+    def sync(self) -> None:
+        """Lee la entrada activa del monitor para saber de dónde se parte."""
         current = self.device.get_input()
         log.info("El monitor dice estar en %s", "?" if current is None else hex(current))
-        if self.console_input in (current, self._last_known):
-            return self.pc_input
-        return self.console_input
+        with self._lock:
+            if current is not None:
+                self._last_known = current
+
+    def next_input(self) -> int:
+        if self._last_known is None:
+            self._last_known = self.device.get_input()
+        return self.pc_input if self._last_known == self.console_input else self.console_input
 
     def toggle(self) -> int | None:
         """Cambia a la otra entrada. Devuelve None si la pulsación llega demasiado pronto.

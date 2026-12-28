@@ -126,6 +126,7 @@ class App:
             self.save()
 
         self.switcher = InputSwitcher(self.monitor, pc, console)
+        self.switcher.sync()
         log.info(
             "Monitor %s: PC %s, consola %s", self.monitor.name, input_name(pc), input_name(console)
         )

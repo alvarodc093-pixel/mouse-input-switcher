@@ -23,9 +23,8 @@ DisplayPort-1).
 ```
 botón del ratón ──► gancho del ratón (WH_MOUSE_LL) ──► cola ──► hilo de trabajo
                                                                     │
-                                                  lee la entrada activa (VCP 0x60)
-                                                  ¿está en la consola? → PC
-                                                  ¿en otra?            → consola
+                                         ¿la última orden fue la consola? → PC
+                                         ¿si no?                          → consola
                                                                     │
                                           SetVCPFeature(0x60, entrada) por DDC/CI
 ```
@@ -33,9 +32,10 @@ botón del ratón ──► gancho del ratón (WH_MOUSE_LL) ──► cola ─�
 - El programa vive en la **bandeja del sistema**, junto al reloj, y no tiene ventana.
 - Un **gancho de bajo nivel** de Windows ve el botón antes que las aplicaciones y puede
   bloquearlo, para que el botón «atrás» no haga también retroceder el navegador.
-- Si el monitor dice estar en la consola **o la última orden fue ir a la consola**, la
-  pulsación vuelve al PC; si no, va a la consola. No basta con preguntar al monitor:
-  el PG27AQDM, mientras muestra la imagen de la Switch, contesta mal a esa lectura.
+- El programa **recuerda en qué entrada dejó el monitor** y cada pulsación es una sola
+  orden DDC/CI (~60 ms). Solo lee la entrada activa al arrancar: la lectura cuesta otros
+  60 ms y el PG27AQDM la contesta mal mientras muestra la Switch (dice HDMI-2 estando en
+  HDMI-1).
 - La orden DDC/CI va en un **hilo aparte**: tarda decenas de milisegundos y el gancho del
   ratón tiene que contestar al instante o Windows lo desactiva.
 - Una segunda pulsación en menos de 1,5 s se ignora, porque el monitor tarda en cambiar

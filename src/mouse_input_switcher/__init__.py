@@ -1,4 +1,4 @@
 """Cambia la entrada de vídeo del monitor con un botón del ratón."""
 
-__version__ = "1.0.2"
+__version__ = "1.0.3"
 APP_NAME = "Mouse Input Switcher"

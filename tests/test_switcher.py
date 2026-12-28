@@ -11,8 +11,10 @@ class FakeMonitor:
         self.readable = readable
         self.accepts = accepts
         self.writes = []
+        self.reads = 0
 
     def get_input(self):
+        self.reads += 1
         return self.current if self.readable else None
 
     def set_input(self, code):
@@ -117,3 +119,33 @@ def test_cambio_directo():
 def test_entradas_iguales():
     with pytest.raises(ValueError):
         InputSwitcher(FakeMonitor(), pc_input=DP, console_input=DP)
+
+
+def test_una_sola_orden_por_pulsacion():
+    clock = Clock()
+    monitor = FakeMonitor()
+    switcher = make(monitor, clock)
+    switcher.sync()
+    for _ in range(4):
+        clock.now += 5
+        switcher.toggle()
+    assert monitor.reads == 1
+    assert monitor.writes == [HDMI1, DP, HDMI1, DP]
+
+
+def test_sync_parte_de_la_entrada_real():
+    monitor = FakeMonitor(current=HDMI1)
+    switcher = make(monitor)
+    switcher.sync()
+    assert switcher.toggle() == DP
+
+
+def test_sync_sin_respuesta_no_borra_lo_sabido():
+    clock = Clock()
+    monitor = FakeMonitor()
+    switcher = make(monitor, clock)
+    switcher.toggle()
+    monitor.readable = False
+    switcher.sync()
+    clock.now += 5
+    assert switcher.toggle() == DP
