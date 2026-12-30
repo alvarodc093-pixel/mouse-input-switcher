@@ -78,7 +78,7 @@ Todo se cambia desde el menú del icono de la bandeja (clic derecho):
 
 | Opción | Qué hace |
 |---|---|
-| Cambiar de entrada | Lo mismo que el botón. También con clic izquierdo en el icono. |
+| Cambiar de entrada | Lo mismo que el botón. También con clic izquierdo en el icono. Doble pulsación del botón: activa o desactiva el cambio automático. |
 | Ir a la consola / Volver al PC | Cambio directo a una entrada. |
 | Botón del ratón | Rueda, X1 o X2. «Elegir pulsándolo…» guarda el siguiente botón que pulses. |
 | Bloquear su acción normal | Que el botón solo cambie la entrada y no haga además «atrás». |
@@ -142,6 +142,21 @@ cuando la consola aparece en la red (`activity.py`):
 
 Queda un caso: si la consola se conecta sola justo mientras miras la pantalla sin tocar
 nada, cambiará y volverá al PC al callarse la consola.
+
+### Jugar en portátil: doble pulsación
+
+El PC tampoco puede saber si la consola está en el dock o en la mano: usa la misma
+conexión Wi-Fi en los dos casos, el ping sale casi igual (~3 ms) y el monitor no indica si
+le llega imagen por el HDMI (sus códigos VCP son idénticos con imagen y sin ella). Si se
+enciende fuera del dock, el monitor cambiaría a un HDMI sin imagen.
+
+Por eso, **dos pulsaciones rápidas del botón (o del atajo) activan o desactivan el cambio
+automático**, con un aviso de Windows: antes de sacar la consola, doble pulsación («modo
+portátil»); al volver a dejarla en el dock, otra. Una pulsación sigue cambiando de entrada,
+tras esperar 0,35 s por si llega la segunda.
+
+Con un cable de red en el dock sí se podría distinguir: conectada por cable, la consola usa
+otra MAC distinta a la del Wi-Fi, y bastaría con vigilar esa.
 
 ## Configuración
 
