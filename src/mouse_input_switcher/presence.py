@@ -1,14 +1,28 @@
-"""Comprueba por la red si la consola está encendida.
+"""Detecta por la red que la consola está encendida.
 
-Encendida, la Nintendo Switch contesta a los ping sin parar (unos 3 ms en una red
-doméstica); en reposo deja de contestar. Se pregunta solo al pulsar el botón, para no
-cambiar a una entrada sin imagen.
+En reposo, la Nintendo Switch deja de contestar a los ping casi del todo; encendida,
+contesta sin parar. Medido en una red doméstica:
 
-Por qué no se cambia solo cuando se enciende: en reposo la consola se conecta a la red
-cada 10-20 minutos (descargas, avisos), a veces durante más de un minuto, y contesta
-exactamente igual que encendida. Tampoco el monitor dice si hay señal en el HDMI mientras
-muestra otra entrada. Sin una señal fiable, cambiar solo cortaba la imagen del PC en
-falso; por eso el cambio lo decide siempre una pulsación.
+- empieza a contestar unos 2 s después de pulsar el botón del mando;
+- en reposo se conecta sola a la red (descargas, avisos) cada 10-20 minutos, a veces
+  durante más de 5 minutos, y entonces contesta exactamente igual que encendida (~3 ms, y
+  con el mismo cortafuegos que no deja pasar ninguna conexión TCP ni UDP);
+- se calla unos 10 s después de ponerla en reposo.
+
+Por la red no se distingue un encendido de esas conexiones en reposo: ``WakeDetector``
+avisa de que ha aparecido, y la aplicación decide si cambia mirando si se está usando el
+PC (``activity.py``). ``ConsoleProbe`` contesta al momento si está encendida, para el
+botón del ratón.
+
+Dos modos según cuánto lleve dormida:
+
+- Reposo profundo (más de ``deep_seconds``, lo normal): aviso ``WAKE`` en cuanto contesta.
+  Si se calla antes de ``confirm_seconds``, ``LOST``; si sigue contestando, ``CONFIRMED``.
+- Recién dormida (entre ``sleep_seconds`` y ``deep_seconds``): se espera a que conteste
+  ``confirm_seconds`` seguidos (``WAKE_CONFIRMED``).
+
+Al arrancar el programa no se sabe cuánto lleva dormida; si no contesta en
+``sleep_seconds``, lo normal es que lleve horas, y se toma como reposo profundo.
 """
 
 from __future__ import annotations
@@ -19,11 +33,92 @@ import re
 import socket
 import struct
 import subprocess
+import threading
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
 
 log = logging.getLogger(__name__)
+
+
+WAKE = "wake"
+WAKE_CONFIRMED = "wake_confirmed"
+CONFIRMED = "confirmed"
+LOST = "lost"
+
+
+class WakeDetector:
+    """Convierte la serie de ping (contesta / no contesta) en avisos de encendido.
+
+    No sabe nada de redes: recibe muestras con su hora, así que se prueba con horas
+    inventadas.
+    """
+
+    def __init__(
+        self,
+        sleep_seconds: float = 30,
+        deep_seconds: float = 180,
+        confirm_seconds: float = 6,
+        lost_after: float = 2.0,
+    ) -> None:
+        self.sleep_seconds = sleep_seconds
+        self.deep_seconds = deep_seconds
+        self.confirm_seconds = confirm_seconds
+        # Encendida también se pierde algún ping suelto (huecos de hasta ~1,1 s medidos):
+        # solo un silencio más largo corta una racha o cuenta como que se ha vuelto a dormir.
+        self.lost_after = lost_after
+        self.asleep = False
+        self.deep = False
+        self.pending = False
+        self._last_reply: float | None = None
+        self._silent_since: float | None = None
+        self._streak_start: float | None = None
+        self._wake_at: float | None = None
+
+    def feed(self, now: float, replied: bool) -> str | None:
+        """Añade una muestra. Devuelve WAKE, WAKE_CONFIRMED, CONFIRMED, LOST o None."""
+        if not replied:
+            never_seen = self._last_reply is None
+            if self._silent_since is None:
+                self._silent_since = now if never_seen else self._last_reply
+            silent = now - self._silent_since
+            if silent >= self.lost_after:
+                self._streak_start = None
+                if self.pending:
+                    self.pending = False
+                    return LOST
+            if silent >= self.sleep_seconds:
+                self.asleep = True
+                if never_seen or silent >= self.deep_seconds:
+                    self.deep = True
+            return None
+
+        if self._streak_start is None:
+            self._streak_start = now
+        self._last_reply = now
+        self._silent_since = None
+        if not self.asleep:
+            return None
+        if self.deep and not self.pending:
+            self.pending = True
+            self._wake_at = now
+            return WAKE
+        if self.pending:
+            if now - self._wake_at >= self.confirm_seconds:
+                self._awake()
+                return CONFIRMED
+            return None
+        if now - self._streak_start >= self.confirm_seconds:
+            self._awake()
+            return WAKE_CONFIRMED
+        return None
+
+    def _awake(self) -> None:
+        self.asleep = self.deep = self.pending = False
+
+
+# ---------------------------------------------------------------------------- red
 
 
 def normalize_mac(mac: str) -> str:
@@ -123,6 +218,87 @@ def local_prefix() -> str | None:
             return probe.getsockname()[0].rsplit(".", 1)[0]
     except OSError:
         return None
+
+
+class ConsoleWatcher:
+    """Hilo que hace ping a la consola y avisa cuando se enciende."""
+
+    INTERVAL = 0.1
+    TIMEOUT_MS = 250
+    FIND_EVERY = 60  # segundos entre búsquedas de la IP mientras no se conoce
+
+    def __init__(
+        self,
+        mac: str,
+        known_ip: str | None,
+        on_event: Callable[[str], None],
+        on_ip: Callable[[str], None],
+    ) -> None:
+        self.mac = normalize_mac(mac)
+        self.ip = known_ip
+        self._on_event = on_event
+        self._on_ip = on_ip
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="consola", daemon=True)
+        self.detector = WakeDetector()
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def _find_ip(self) -> None:
+        ip = ip_of(self.mac)
+        if ip is None:
+            prefix = local_prefix()
+            if prefix:
+                sweep(prefix)
+                ip = ip_of(self.mac)
+        if ip and ip != self.ip:
+            log.info("Consola encontrada en %s", ip)
+            self.ip = ip
+            self._on_ip(ip)
+
+    def _is_console(self) -> bool:
+        """La IP puede haber pasado a otro aparato: se comprueba la MAC antes de actuar."""
+        return (arp_table().get(self.ip) or mac_of(self.ip)) == self.mac
+
+    def _run(self) -> None:
+        # Un fallo puntual (la red, un adaptador que cambia) no puede dejar sin vigilancia
+        # el resto de la sesión: se apunta y se sigue.
+        while not self._stop.is_set():
+            try:
+                self._loop()
+            except Exception:
+                log.exception("Fallo vigilando la consola; sigo")
+                self._stop.wait(5)
+
+    def _loop(self) -> None:
+        next_find = 0.0
+        was_asleep = self.detector.asleep
+        while not self._stop.is_set():
+            now = time.monotonic()
+            if self.ip is None:
+                if now >= next_find:
+                    self._find_ip()
+                    next_find = now + self.FIND_EVERY
+                if self.ip is None:
+                    self._stop.wait(1)
+                    continue
+            event = self.detector.feed(time.monotonic(), ping(self.ip, self.TIMEOUT_MS))
+            if self.detector.asleep != was_asleep:
+                was_asleep = self.detector.asleep
+                log.info("Consola %s", "en reposo" if was_asleep else "despierta")
+            if event in (WAKE, WAKE_CONFIRMED) and not self._is_console():
+                log.info("%s ya no es la consola; la busco de nuevo", self.ip)
+                self.detector.pending = False
+                self.ip = None
+                next_find = 0.0
+            elif event is not None:
+                log.info("Consola: %s", event)
+                self._on_event(event)
+            self._stop.wait(self.INTERVAL)
 
 
 class ConsoleProbe:

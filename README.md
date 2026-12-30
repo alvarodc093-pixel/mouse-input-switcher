@@ -84,6 +84,7 @@ Todo se cambia desde el menú del icono de la bandeja (clic derecho):
 | Bloquear su acción normal | Que el botón solo cambie la entrada y no haga además «atrás». |
 | Entrada de la consola / del PC | Las entradas que anuncia el monitor. |
 | Monitor | Solo aparece si hay varios monitores que cambian de entrada. |
+| Cambiar solo al encender la consola | Ver más abajo; necesita la MAC de la consola. |
 | Ir a la consola solo si está encendida | Ver más abajo; necesita la MAC de la consola. |
 | Iniciar con Windows | Lo añade al arranque del usuario. |
 
@@ -113,18 +114,34 @@ La MAC está en la Switch, en Configuración de la consola → Internet → «Di
 IP la busca y la guarda el programa. «Ir a la consola» en el menú cambia siempre, sin
 comprobar nada.
 
-### Por qué no cambia solo al encender la consola
+## Cambio automático al encender la consola
 
-La versión 1.1 lo intentaba: cambiaba en cuanto la consola empezaba a contestar en la red.
-En el uso real cortaba la imagen del PC en falso varias veces cada noche, porque:
+Con «Cambiar solo al encender la consola» marcado en el menú, el monitor pasa solo a la
+Switch cuando la enciendes con el mando, sin tocar el ratón.
 
-- En reposo, la Switch se conecta a la red **cada 10-20 minutos** (descargas, avisos), a
-  veces durante más de 5 minutos, y contesta exactamente igual que encendida (~3 ms).
+El programa vigila la consola por la red (ping unas 3 veces por segundo). El problema es
+que **por la red no se distingue un encendido de verdad de una conexión en reposo**:
+
+- En reposo, la Switch se conecta sola a la red **cada 10-20 minutos** (descargas, avisos),
+  a veces durante más de 5 minutos, y contesta exactamente igual que encendida (~3 ms).
+  Tampoco ayuda probar conexiones: su cortafuegos no contesta a ningún puerto TCP ni UDP,
+  ni encendida ni en reposo.
 - El monitor no dice si hay señal en el HDMI mientras muestra otra entrada: se leyeron por
   DDC/CI todos sus códigos VCP con la consola encendida y apagada, y no cambia ninguno.
 
-Sin una señal fiable de que alguien ha encendido la consola, el cambio lo decide siempre
-una pulsación.
+La versión 1.1 cambiaba en cuanto la consola contestaba, y en el uso real cortaba la
+imagen del PC varias veces cada noche. Lo que sí distingue los dos casos es la persona:
+**quien enciende la consola tiene el mando en la mano y no está usando el PC**. Así que,
+cuando la consola aparece en la red (`activity.py`):
+
+- Si llevas **3 s sin tocar el ratón ni el teclado** y no hay nada a pantalla completa
+  (un juego, un vídeo), cambia al momento: unos 2-3 s después de pulsar el botón del mando.
+- Si estás usando el PC, espera: si lo sueltas en los **15 s siguientes**, cambia; si
+  sigues usándolo, no hace nada (era la consola conectándose sola).
+- Si cambia y la consola se calla enseguida (una conexión corta en reposo), vuelve al PC.
+
+Queda un caso: si la consola se conecta sola justo mientras miras la pantalla sin tocar
+nada, cambiará y volverá al PC al callarse la consola.
 
 ## Configuración
 
@@ -142,6 +159,7 @@ menú) y se puede editar a mano:
   "notify_on_switch": false,
   "console_mac": "aa-bb-cc-dd-ee-ff",
   "only_when_console_on": true,
+  "auto_switch": true,
   "console_ip": "192.168.1.50"
 }
 ```
@@ -179,7 +197,8 @@ src/mouse_input_switcher/
 ├── switcher.py   a qué entrada ir y control de dobles pulsaciones
 ├── mouse.py      gancho del ratón, botón elegido y bloqueo de su acción
 ├── config.py     configuración en JSON
-├── presence.py   comprueba por la red si la consola está encendida
+├── presence.py   detecta por la red si la consola está encendida
+├── activity.py   si se está usando el PC (ratón, teclado, pantalla completa)
 ├── autostart.py  arranque con Windows (clave Run del usuario)
 ├── app.py        bandeja del sistema, menú e hilos
 ├── icon.py       icono dibujado con Pillow

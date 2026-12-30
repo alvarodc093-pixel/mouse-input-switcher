@@ -43,6 +43,8 @@ class Config:
     # (encendida). Sin MAC, el botón cambia siempre.
     console_mac: str | None = None
     only_when_console_on: bool = True
+    # Cambiar solo a la consola al encenderla, si no se está usando el PC.
+    auto_switch: bool = False
     # Última IP en la que se vio la consola (se actualiza sola).
     console_ip: str | None = None
 
