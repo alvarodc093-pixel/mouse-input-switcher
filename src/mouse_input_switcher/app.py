@@ -25,7 +25,7 @@ from . import APP_NAME, __version__, activity, autostart, ddc, presence
 from . import config as cfg
 from .icon import make_icon
 from .inputs import default_inputs, input_name
-from .mouse import BUTTON_LABELS, MouseTrigger
+from .mouse import BUTTON_LABELS, DoublePress, MouseTrigger
 from .switcher import ConsoleOff, InputSwitcher, SwitchError
 
 log = logging.getLogger(__name__)
@@ -46,7 +46,14 @@ class App:
         self.monitor: ddc.Monitor | None = None
         self.switcher: InputSwitcher | None = None
         self.tasks: queue.Queue = queue.Queue()
-        self.mouse = MouseTrigger(on_press=lambda: self.tasks.put(("toggle",)))
+        # Una pulsación cambia de entrada; dos seguidas activan o desactivan el cambio
+        # automático (para jugar en portátil: el PC no puede saber si la consola está en
+        # el dock).
+        self.presses = DoublePress(
+            on_single=lambda: self.tasks.put(("toggle",)),
+            on_double=lambda: self.tasks.put(("auto_toggle",)),
+        )
+        self.mouse = MouseTrigger(on_press=self.presses.press)
         self.hotkeys = None
         self.probe: presence.ConsoleProbe | None = None
         self.watcher: presence.ConsoleWatcher | None = None
@@ -307,7 +314,7 @@ class App:
         except ValueError:
             self.notify(f"El atajo «{self.config.hotkey}» no es válido.")
             return
-        hotkey = keyboard.HotKey(keys, lambda: self.tasks.put(("toggle",)))
+        hotkey = keyboard.HotKey(keys, self.presses.press)
 
         # No se usa keyboard.GlobalHotKeys porque descarta las teclas inyectadas, y así
         # llegan las que manda el software del ratón (Razer Synapse, Logitech G Hub…)
@@ -533,6 +540,18 @@ class App:
         self.save()
         self._update_watcher()
         self._refresh()
+
+    def _do_auto_toggle(self) -> None:
+        """Doble pulsación: activa o desactiva el cambio automático y lo avisa."""
+        if self.probe is None:
+            self.notify("El cambio automático necesita la MAC de la consola en la configuración.")
+            return
+        self._toggle_auto_switch()
+        log.info("Cambio automático %s", "activado" if self.config.auto_switch else "desactivado")
+        if self.config.auto_switch:
+            self.notify("Cambio automático activado: consola en el dock.")
+        else:
+            self.notify("Cambio automático desactivado: modo portátil.")
 
     def _toggle_autostart(self) -> None:
         if autostart.is_enabled():

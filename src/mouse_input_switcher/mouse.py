@@ -105,3 +105,46 @@ class MouseTrigger:
         if self.handle(msg, data.mouseData):
             self._listener.suppress_event()
         return True
+
+
+class DoublePress:
+    """Distingue una pulsación de dos seguidas (botón del ratón o atajo).
+
+    Una pulsación llama a ``on_single`` pasados ``window`` segundos, si no llega otra
+    antes; dos seguidas llaman a ``on_double`` al momento.
+    """
+
+    def __init__(
+        self,
+        on_single: Callable[[], None],
+        on_double: Callable[[], None],
+        window: float = 0.35,
+        timer_factory: Callable[[float, Callable[[], None]], threading.Timer] = threading.Timer,
+    ) -> None:
+        self.on_single = on_single
+        self.on_double = on_double
+        self.window = window
+        self._timer_factory = timer_factory
+        self._timer = None
+        self._lock = threading.Lock()
+
+    def press(self) -> None:
+        with self._lock:
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+                double = True
+            else:
+                self._timer = self._timer_factory(self.window, self._fire)
+                self._timer.daemon = True
+                self._timer.start()
+                double = False
+        if double:
+            self.on_double()
+
+    def _fire(self) -> None:
+        with self._lock:
+            if self._timer is None:
+                return
+            self._timer = None
+        self.on_single()

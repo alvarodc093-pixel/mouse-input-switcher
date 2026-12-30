@@ -3,6 +3,7 @@ from mouse_input_switcher.mouse import (
     WM_MBUTTONUP,
     WM_XBUTTONDOWN,
     WM_XBUTTONUP,
+    DoublePress,
     MouseTrigger,
     classify,
 )
@@ -81,3 +82,57 @@ def test_cancelar_la_captura():
     trigger.capture_next(None)
     trigger.handle(WM_XBUTTONDOWN, X2)
     assert chosen == []
+
+
+class FakeTimer:
+    def __init__(self, delay, function):
+        self.delay, self.function = delay, function
+        self.cancelled = self.started = False
+        self.daemon = False
+        FakeTimer.made.append(self)
+
+    def start(self):
+        self.started = True
+
+    def cancel(self):
+        self.cancelled = True
+
+    def expire(self):
+        if not self.cancelled:
+            self.function()
+
+
+def make_presses():
+    FakeTimer.made = []
+    calls = []
+    presses = DoublePress(
+        on_single=lambda: calls.append("single"),
+        on_double=lambda: calls.append("double"),
+        timer_factory=FakeTimer,
+    )
+    return presses, calls
+
+
+def test_una_pulsacion_cambia_al_acabar_la_ventana():
+    presses, calls = make_presses()
+    presses.press()
+    assert calls == []
+    FakeTimer.made[0].expire()
+    assert calls == ["single"]
+
+
+def test_dos_pulsaciones_seguidas_son_una_doble():
+    presses, calls = make_presses()
+    presses.press()
+    presses.press()
+    FakeTimer.made[0].expire()  # el temporizador cancelado ya no hace nada
+    assert calls == ["double"]
+
+
+def test_tras_una_doble_la_siguiente_vuelve_a_ser_simple():
+    presses, calls = make_presses()
+    presses.press()
+    presses.press()
+    presses.press()
+    FakeTimer.made[-1].expire()
+    assert calls == ["double", "single"]
