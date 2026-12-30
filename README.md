@@ -84,6 +84,7 @@ Todo se cambia desde el menú del icono de la bandeja (clic derecho):
 | Bloquear su acción normal | Que el botón solo cambie la entrada y no haga además «atrás». |
 | Entrada de la consola / del PC | Las entradas que anuncia el monitor. |
 | Monitor | Solo aparece si hay varios monitores que cambian de entrada. |
+| Ir a la consola solo si está encendida | Ver más abajo; necesita la MAC de la consola. |
 | Iniciar con Windows | Lo añade al arranque del usuario. |
 
 Los botones izquierdo y derecho no se ofrecen a propósito: bloquearlos dejaría el ratón
@@ -97,38 +98,33 @@ configuradas en su software. Para usar uno de esos botones:
 1. Pon un atajo en la configuración, por ejemplo `"hotkey": "<ctrl>+<alt>+<f12>"`.
 2. En Razer Synapse o Logitech G Hub, asigna ese atajo al botón que quieras.
 
-## Cambio automático al encender la consola
+## Solo a la consola si está encendida
 
-Opcionalmente, el monitor cambia solo a la Switch cuando la enciendes con el mando, sin
-tocar el ratón. El sonido de encendido sale por el monitor, así que el PC no lo oye; lo que
-sí ve es la red:
+Con la MAC de la consola en la configuración, el botón **solo cambia a la consola si está
+encendida**. Si está apagada o en reposo, la pantalla no se toca (cambiar a un HDMI sin
+señal deja el monitor en negro) y sale un aviso. Volver al PC no se condiciona nunca.
 
-- **En reposo** la Switch deja de contestar a los ping. **Encendida** contesta sin parar,
-  y empieza unos 2 s después de pulsar el botón del mando.
-- En reposo hace **visitas cortas a la red** (3-6 s contestando) para mirar
-  notificaciones, sobre todo en los primeros minutos después de dormirla.
+Al pulsar, el programa (`presence.py`) hace un ping a la consola con la API de Windows
+(`IcmpSendEcho`) y confirma en la tabla ARP que esa IP sigue siendo de la consola, por si
+el router se la ha dado a otro aparato. Encendida, todo tarda unos 25 ms. Si no contesta,
+la busca por su MAC en la red (~1 s), por si ha cambiado de IP.
 
-Medido con un registro de ping cada 0,25 s mientras se encendía y dormía la consola:
+La MAC está en la Switch, en Configuración de la consola → Internet → «Dirección MAC». La
+IP la busca y la guarda el programa. «Ir a la consola» en el menú cambia siempre, sin
+comprobar nada.
 
-| | Visita corta en reposo | Encendido |
-|---|---|---|
-| Contesta | ~3 s y se calla | sin parar hasta dormirla |
-| Primera respuesta | — | ~2 s después de pulsar el botón |
+### Por qué no cambia solo al encender la consola
 
-Con eso, el programa (`presence.py`) hace ping a la consola unas 3 veces por segundo con
-la API de Windows (`IcmpSendEcho`, sin lanzar procesos):
+La versión 1.1 lo intentaba: cambiaba en cuanto la consola empezaba a contestar en la red.
+En el uso real cortaba la imagen del PC en falso varias veces cada noche, porque:
 
-- **Si lleva más de 3 minutos dormida** (lo normal), cambia en cuanto contesta: unos 2-3 s
-  después de pulsar el botón. Si era una visita corta y se vuelve a callar antes de 6 s,
-  devuelve el monitor al PC.
-- **Si se acaba de dormir**, cuando las visitas cortas son frecuentes, espera a que conteste
-  6 s seguidos antes de cambiar, para no hacer saltar la pantalla.
-- Solo cambia si el monitor está en el PC, y antes comprueba con `SendARP` que la IP
-  sigue siendo de la consola (por su MAC), por si el router se la ha dado a otro aparato.
+- En reposo, la Switch se conecta a la red **cada 10-20 minutos** (descargas, avisos), a
+  veces durante más de 5 minutos, y contesta exactamente igual que encendida (~3 ms).
+- El monitor no dice si hay señal en el HDMI mientras muestra otra entrada: se leyeron por
+  DDC/CI todos sus códigos VCP con la consola encendida y apagada, y no cambia ninguno.
 
-Para activarlo, pon la MAC de la consola en la configuración (en la Switch:
-Configuración de la consola → Internet → «Dirección MAC») y marca «Cambiar solo al
-encender la consola» en el menú. La IP la busca y la guarda el programa.
+Sin una señal fiable de que alguien ha encendido la consola, el cambio lo decide siempre
+una pulsación.
 
 ## Configuración
 
@@ -144,8 +140,8 @@ menú) y se puede editar a mano:
   "suppress_button": true,
   "hotkey": null,
   "notify_on_switch": false,
-  "auto_switch": true,
   "console_mac": "aa-bb-cc-dd-ee-ff",
+  "only_when_console_on": true,
   "console_ip": "192.168.1.50"
 }
 ```
@@ -183,7 +179,7 @@ src/mouse_input_switcher/
 ├── switcher.py   a qué entrada ir y control de dobles pulsaciones
 ├── mouse.py      gancho del ratón, botón elegido y bloqueo de su acción
 ├── config.py     configuración en JSON
-├── presence.py   detección por la red del encendido de la consola
+├── presence.py   comprueba por la red si la consola está encendida
 ├── autostart.py  arranque con Windows (clave Run del usuario)
 ├── app.py        bandeja del sistema, menú e hilos
 ├── icon.py       icono dibujado con Pillow
