@@ -8,10 +8,12 @@ from PIL import Image, ImageDraw
 
 _FRAME = (236, 239, 244, 255)
 _SCREEN = (32, 150, 140, 255)
+# Pantalla gris: cambio automático desactivado (modo portátil).
+_SCREEN_PORTABLE = (112, 120, 130, 255)
 _ARROW = (255, 255, 255, 255)
 
 
-def make_icon(size: int = 64) -> Image.Image:
+def make_icon(size: int = 64, portable: bool = False) -> Image.Image:
     # Se dibuja a 4x y se reduce para que los bordes salgan suaves.
     big = size * 4
     s = big / 64
@@ -25,7 +27,9 @@ def make_icon(size: int = 64) -> Image.Image:
         return [(round(x * s), round(y * s)) for x, y in coords]
 
     draw.rounded_rectangle(box(3, 6, 61, 46), radius=round(6 * s), fill=_FRAME)
-    draw.rounded_rectangle(box(7, 10, 57, 42), radius=round(3 * s), fill=_SCREEN)
+    draw.rounded_rectangle(
+        box(7, 10, 57, 42), radius=round(3 * s), fill=_SCREEN_PORTABLE if portable else _SCREEN
+    )
     draw.rectangle(box(28, 46, 36, 53), fill=_FRAME)
     draw.rounded_rectangle(box(18, 53, 46, 58), radius=round(2 * s), fill=_FRAME)
 

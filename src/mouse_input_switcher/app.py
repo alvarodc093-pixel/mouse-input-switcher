@@ -21,7 +21,7 @@ from pathlib import Path
 import pystray
 from pystray import Menu, MenuItem
 
-from . import APP_NAME, __version__, activity, autostart, ddc, presence
+from . import APP_NAME, __version__, activity, autostart, ddc, osd, presence
 from . import config as cfg
 from .icon import make_icon
 from .inputs import default_inputs, input_name
@@ -60,6 +60,7 @@ class App:
         self.gate = activity.WakeGate()
         self._wake_event: str | None = None
         self._auto_pending = False
+        self._portable_icon = False
         self._capture_id = 0
         self.icon = pystray.Icon(
             "MouseInputSwitcher", make_icon(64), APP_NAME, menu=Menu(self._menu_items)
@@ -571,6 +572,10 @@ class App:
 
     def notify(self, message: str) -> None:
         log.info("Aviso: %s", message)
+        if not osd.toasts_enabled():
+            # Con las notificaciones de Windows apagadas, el aviso no llegaría.
+            osd.show(message)
+            return
         try:
             self.icon.notify(message, APP_NAME)
         except Exception:
@@ -585,6 +590,12 @@ class App:
             )
         else:
             title = f"{APP_NAME}\nSin monitor compatible"
+        portable = self.probe is not None and not self.config.auto_switch
+        if portable:
+            title += "\nModo portátil: sin cambio automático"
+        if portable != self._portable_icon:
+            self._portable_icon = portable
+            self.icon.icon = make_icon(64, portable=portable)
         self.icon.title = title[:127]
         self.icon.update_menu()
 

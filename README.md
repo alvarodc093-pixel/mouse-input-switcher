@@ -155,6 +155,10 @@ automático**, con un aviso de Windows: antes de sacar la consola, doble pulsaci
 portátil»); al volver a dejarla en el dock, otra. Una pulsación sigue cambiando de entrada,
 tras esperar 0,35 s por si llega la segunda.
 
+En modo portátil, la pantalla del icono de la bandeja se pone gris. Si las notificaciones
+de Windows están apagadas, los avisos salen igualmente en un mensaje propio abajo en el
+centro de la pantalla, que desaparece solo.
+
 Con un cable de red en el dock sí se podría distinguir: conectada por cable, la consola usa
 otra MAC distinta a la del Wi-Fi, y bastaría con vigilar esa.
 
@@ -213,6 +217,7 @@ src/mouse_input_switcher/
 ├── mouse.py      gancho del ratón, botón elegido y bloqueo de su acción
 ├── config.py     configuración en JSON
 ├── presence.py   detecta por la red si la consola está encendida
+├── osd.py        aviso en pantalla si las notificaciones de Windows están apagadas
 ├── activity.py   si se está usando el PC (ratón, teclado, pantalla completa)
 ├── autostart.py  arranque con Windows (clave Run del usuario)
 ├── app.py        bandeja del sistema, menú e hilos
