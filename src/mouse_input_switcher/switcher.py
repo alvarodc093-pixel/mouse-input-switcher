@@ -15,6 +15,10 @@ class SwitchError(RuntimeError):
     """El monitor no ha aceptado el cambio de entrada."""
 
 
+class ConsoleOff(RuntimeError):
+    """Se ha pedido ir a la consola, pero está apagada o en reposo."""
+
+
 class InputDevice(Protocol):
     def get_input(self) -> int | None: ...
 
@@ -72,17 +76,22 @@ class InputSwitcher:
     def next_input(self) -> int:
         return self.console_input if self.on_pc() else self.pc_input
 
-    def toggle(self) -> int | None:
+    def toggle(self, console_ready: Callable[[], bool] | None = None) -> int | None:
         """Cambia a la otra entrada. Devuelve None si la pulsación llega demasiado pronto.
 
         El monitor tarda un par de segundos en cambiar de entrada; una segunda pulsación
         dentro de ``cooldown`` segundos se ignora para que no deshaga la primera.
+
+        Con ``console_ready``, solo se va a la consola si devuelve True; si no, se lanza
+        ConsoleOff y la pantalla no se toca. Volver al PC no se condiciona nunca.
         """
         with self._lock:
             now = self._clock()
             if self._last_switch is not None and now - self._last_switch < self.cooldown:
                 return None
             target = self.next_input()
+            if target == self.console_input and console_ready is not None and not console_ready():
+                raise ConsoleOff("La consola está apagada o en reposo")
             self._apply(target)
             self._last_switch = now
             return target

@@ -1,6 +1,6 @@
 import pytest
 
-from mouse_input_switcher.switcher import InputSwitcher, SwitchError
+from mouse_input_switcher.switcher import ConsoleOff, InputSwitcher, SwitchError
 
 DP, HDMI1, HDMI2 = 0x0F, 0x11, 0x12
 
@@ -139,3 +139,21 @@ def test_on_pc_sin_respuesta_usa_lo_ultimo():
     switcher.toggle()
     monitor.readable = False
     assert not switcher.on_pc()
+
+
+def test_no_va_a_la_consola_si_esta_apagada():
+    monitor = FakeMonitor(current=DP)
+    switcher = make(monitor)
+    with pytest.raises(ConsoleOff):
+        switcher.toggle(console_ready=lambda: False)
+    assert monitor.writes == []
+    # La pulsación rechazada no cuenta para el tiempo de espera entre cambios.
+    assert switcher.toggle(console_ready=lambda: True) == HDMI1
+
+
+def test_volver_al_pc_no_pregunta_por_la_consola():
+    monitor = FakeMonitor(current=HDMI2)  # el PG27AQDM mostrando la consola
+    asked = []
+    switcher = make(monitor)
+    assert switcher.toggle(console_ready=lambda: asked.append(1) or False) == DP
+    assert asked == []

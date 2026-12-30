@@ -39,9 +39,10 @@ class Config:
     hotkey: str | None = None
     # Aviso de Windows en cada cambio (los errores se avisan siempre).
     notify_on_switch: bool = False
-    # Cambiar solo a la consola cuando se enciende, detectándola por la red con su MAC.
-    auto_switch: bool = False
+    # MAC de la consola: con ella, el botón solo va a la consola si contesta en la red
+    # (encendida). Sin MAC, el botón cambia siempre.
     console_mac: str | None = None
+    only_when_console_on: bool = True
     # Última IP en la que se vio la consola (se actualiza sola).
     console_ip: str | None = None
 

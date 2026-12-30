@@ -25,7 +25,7 @@ from . import config as cfg
 from .icon import make_icon
 from .inputs import default_inputs, input_name
 from .mouse import BUTTON_LABELS, MouseTrigger
-from .switcher import InputSwitcher, SwitchError
+from .switcher import ConsoleOff, InputSwitcher, SwitchError
 
 log = logging.getLogger(__name__)
 
@@ -46,8 +46,7 @@ class App:
         self.tasks: queue.Queue = queue.Queue()
         self.mouse = MouseTrigger(on_press=lambda: self.tasks.put(("toggle",)))
         self.hotkeys = None
-        self.watcher: presence.ConsoleWatcher | None = None
-        self._auto_pending = False
+        self.probe: presence.ConsoleProbe | None = None
         self._capture_id = 0
         self.icon = pystray.Icon(
             "MouseInputSwitcher", make_icon(64), APP_NAME, menu=Menu(self._menu_items)
@@ -83,7 +82,7 @@ class App:
         self.mouse.start()
         self._start_hotkey()
         log.info("Arrancado (versión %s): escuchando el ratón y el atajo", __version__)
-        self._update_watcher()
+        self._update_probe()
         self._do_connect(1)
 
     def _do_connect(self, attempt: int) -> None:
@@ -114,8 +113,6 @@ class App:
 
     def quit(self) -> None:
         self.mouse.stop()
-        if self.watcher is not None:
-            self.watcher.stop()
         if self.hotkeys is not None:
             self.hotkeys.stop()
         self.tasks.put(None)
@@ -178,61 +175,41 @@ class App:
             return None
 
     def _do_toggle(self) -> None:
-        self._auto_pending = False
-        target = self._switch(lambda s: s.toggle())
+        """Botón del ratón o atajo: a la consola solo si está encendida; al PC, siempre."""
+        check = self.probe.is_on if self._gate_console() else None
+        try:
+            target = self._switch(lambda s: s.toggle(console_ready=check))
+        except ConsoleOff:
+            log.info("La consola no contesta: no cambio")
+            self.notify("La consola está apagada o en reposo: sigo en el PC.")
+            return
         self._after_switch(target)
 
     # ------------------------------------------------------------------ consola por la red
 
-    def _update_watcher(self) -> None:
-        """Arranca o para la vigilancia de la consola según la configuración."""
-        wanted = self.config.auto_switch and bool(self.config.console_mac)
-        if wanted and self.watcher is None:
-            try:
-                self.watcher = presence.ConsoleWatcher(
-                    self.config.console_mac,
-                    self.config.console_ip,
-                    on_event=lambda event: self.tasks.put(("console_event", event)),
-                    on_ip=lambda ip: self.tasks.put(("console_ip", ip)),
-                )
-            except ValueError:
-                self.notify(f"La MAC de la consola «{self.config.console_mac}» no es válida.")
-                return
-            self.watcher.start()
-            log.info("Vigilando la consola %s", self.config.console_mac)
-        elif not wanted and self.watcher is not None:
-            self.watcher.stop()
-            self.watcher = None
+    def _gate_console(self) -> bool:
+        return self.config.only_when_console_on and self.probe is not None
 
-    def _do_console_ip(self, ip: str) -> None:
+    def _update_probe(self) -> None:
+        """Prepara la comprobación de la consola si hay una MAC configurada."""
+        self.probe = None
+        if not self.config.console_mac:
+            return
+        try:
+            self.probe = presence.ConsoleProbe(
+                self.config.console_mac, self.config.console_ip, on_ip=self._remember_console_ip
+            )
+        except ValueError:
+            self.notify(f"La MAC de la consola «{self.config.console_mac}» no es válida.")
+            return
+        if self.config.only_when_console_on:
+            log.info("Solo se irá a la consola si contesta en la red (%s)", self.probe.mac)
+
+    def _remember_console_ip(self, ip: str) -> None:
         self.config.console_ip = ip
         self.save()
 
-    def _do_console_event(self, event: str) -> None:
-        """Cambia a la consola en cuanto aparece y deshace el cambio si era una visita corta."""
-        if event in (presence.WAKE, presence.WAKE_CONFIRMED):
-            self._auto_pending = False
-            if self.switcher is not None and not self.switcher.on_pc():
-                return
-            target = self._switch(lambda s: s.switch_to(s.console_input))
-            if target is not None:
-                # Solo un cambio inmediato puede ser una falsa alarma que haya que deshacer.
-                self._auto_pending = event == presence.WAKE
-                log.info("Cambio automático a %s", input_name(target))
-                if self.config.notify_on_switch:
-                    self.notify(f"Consola encendida: {input_name(target)}")
-        elif event == presence.LOST:
-            # Era la consola mirando la red en reposo: se vuelve al PC si nadie ha tocado nada.
-            if self._auto_pending and self.switcher is not None:
-                if not self.switcher.on_pc():
-                    self._switch(lambda s: s.switch_to(s.pc_input))
-                    log.info("Falsa alarma: vuelvo al PC")
-            self._auto_pending = False
-        elif event == presence.CONFIRMED:
-            self._auto_pending = False
-
     def _do_set(self, code: int) -> None:
-        self._auto_pending = False
         target = self._switch(lambda s: s.switch_to(code))
         self._after_switch(target)
 
@@ -370,10 +347,10 @@ class App:
         items += [
             Menu.SEPARATOR,
             MenuItem(
-                "Cambiar solo al encender la consola",
-                self._action(self._toggle_auto_switch),
-                checked=self._is_option("auto_switch", True),
-                enabled=bool(c.console_mac),
+                "Ir a la consola solo si está encendida",
+                self._flip_option("only_when_console_on"),
+                checked=self._is_option("only_when_console_on", True),
+                enabled=self.probe is not None,
             ),
             MenuItem(
                 "Avisar en cada cambio",
@@ -472,12 +449,6 @@ class App:
 
     def _do_reconnect(self) -> None:
         self.connect()
-        self._refresh()
-
-    def _toggle_auto_switch(self) -> None:
-        self.config.auto_switch = not self.config.auto_switch
-        self.save()
-        self._update_watcher()
         self._refresh()
 
     def _toggle_autostart(self) -> None:
